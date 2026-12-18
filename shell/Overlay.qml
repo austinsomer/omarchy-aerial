@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import "../app/Layout.js" as Layout
+import "../app/Displays.js" as Displays
 
 // The overview: every window, live, spread out — one surface per screen.
 //
@@ -113,36 +114,35 @@ Scope {
     return out
   }
 
-  readonly property var liveWorkspaces: {
-    // Hyprland only makes a workspace once something is on it, so the ones that
-    // exist are not the ones you can use. Always offer the first five — the
-    // rule the bar follows too — plus any other that exists, so there is
-    // somewhere to drag a window to before you have ever been there.
-    const ids = [1, 2, 3, 4, 5]
-    const existing = Hyprland.workspaces.values || []
-    for (const space of existing) {
-      if (space.id > 0 && space.id <= 10 && ids.indexOf(space.id) === -1) ids.push(space.id)
-    }
-    ids.sort((a, b) => a - b)
-
-    const here = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1
-    const out = ids.map(id => {
-      const real = existing.find(w => w.id === id) || null
+  // Every display, where it is, and the workspaces it offers. Omarchy gives
+  // each monitor its own block of ten, so the strip is drawn per display rather
+  // than as one row: see Displays.js.
+  readonly property var liveDisplays: {
+    const monitors = (Hyprland.monitors.values || []).map(mon => {
+      const ipc = mon.lastIpcObject || {}
       return {
-        id: id,
-        name: real && real.name ? real.name : String(id),
-        focused: id === here,
-        real: real !== null,
-        fresh: false,
+        name: mon.name,
+        x: mon.x,
+        y: mon.y,
+        width: mon.width,
+        height: mon.height,
+        scale: mon.scale,
+        transform: ipc.transform || 0,
+        activeId: mon.activeWorkspace ? mon.activeWorkspace.id : -1,
       }
     })
-
-    // And somewhere to put things when five desktops are not enough.
-    const next = ids[ids.length - 1] + 1
-    if (next <= 10) {
-      out.push({ id: next, name: "+", focused: false, real: false, fresh: true })
+    const counts = ({})
+    for (const top of (Hyprland.toplevels.values || [])) {
+      if (top.workspace) counts[top.workspace.id] = (counts[top.workspace.id] || 0) + 1
     }
-    return out
+    const workspaces = (Hyprland.workspaces.values || []).map(space => ({
+      id: space.id,
+      name: space.name,
+      monitor: space.monitor ? space.monitor.name : "",
+      windows: counts[space.id] || 0,
+    }))
+    const focused = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    return Displays.displays(monitors, workspaces, focused)
   }
 
   // What each workspace holds, as fractions of its monitor, so a strip tile can
@@ -174,12 +174,12 @@ Scope {
 
   // What the overview is drawing: the snapshot, never the live models.
   property var shot: []
-  property var workspaces: []
+  property var displays: []
   property var plans: ({})
 
   function sync() {
     root.shot = root.liveShot
-    root.workspaces = root.liveWorkspaces
+    root.displays = root.liveDisplays
     root.plans = root.livePlans
 
     // Start on the window you were already using, so pressing enter straight
@@ -192,15 +192,17 @@ Scope {
 
   function forget() {
     root.shot = []
-    root.workspaces = []
+    root.displays = []
     root.plans = ({})
     root.selectedKey = ""
     root.dragKey = ""
     root.dragTarget = -1
+    root.dragMonitor = ""
     root.dropOnKey = ""
     root.filter = ""
     root.peek = -1
     root.peekWanted = -1
+    root.peekMonitor = ""
   }
 
   Connections {
@@ -225,27 +227,66 @@ Scope {
   property string selectedKey: ""
   property string dragKey: ""
   property int dragTarget: -1
+  // The display a window is being carried to, when it is over that display's
+  // group in the strip: its own workspace tile, or just the display.
+  property string dragMonitor: ""
   property string dropOnKey: ""
   property string filter: ""
   property int peek: -1
   property int peekWanted: -1
+  // Which display the peeked workspace is on, so that display shows it.
+  property string peekMonitor: ""
 
   // The surface you are working on, which is the one that answers questions
   // about where things are.
   property var leadSurface: null
 
-  function aimDrag(workspaceId, cardKey) {
+  function aimDrag(workspaceId, monitorName, cardKey) {
     root.dragTarget = workspaceId
-    // A workspace under the pointer wins: it is the larger, deliberate target.
-    root.dropOnKey = workspaceId > 0 ? "" : cardKey
+    root.dragMonitor = monitorName || ""
+    // A workspace or a display under the pointer wins: it is the larger,
+    // deliberate target.
+    root.dropOnKey = workspaceId > 0 || root.dragMonitor !== "" ? "" : cardKey
+  }
+
+  function activeOn(monitorName) {
+    const mon = (Hyprland.monitors.values || []).find(m => m.name === monitorName)
+    return mon && mon.activeWorkspace ? mon.activeWorkspace.id : -1
+  }
+
+  function workspaceExists(id) {
+    return (Hyprland.workspaces.values || []).some(w => w.id === id)
+  }
+
+  // Some moves take two steps: a workspace that does not exist yet is made on
+  // whichever display has focus (for a window, the one it is on), so to make it
+  // on another display you go there first. The second step waits a beat, so
+  // the compositor has done the first.
+  property string followUp: ""
+
+  Timer {
+    id: following
+    interval: 70
+    onTriggered: {
+      const next = root.followUp
+      root.followUp = ""
+      if (next) Hyprland.dispatch(next)
+      if (root.service) root.service.refreshModels()
+      resettle.restart()
+    }
+  }
+
+  function thenDispatch(command) {
+    root.followUp = command
+    following.restart()
   }
 
   /** Hovering a workspace shows you what is on it, without going there. */
-  function hoverWorkspace(id, entered) {
-    const here = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1
+  function hoverWorkspace(id, monitorName, entered) {
     if (entered) {
-      if (id === here) return
+      if (id === root.activeOn(monitorName)) return
       root.peekWanted = id
+      root.peekMonitor = monitorName
       peeking.restart()
     } else if (root.peekWanted === id) {
       peeking.stop()
@@ -298,8 +339,21 @@ Scope {
     root.dismiss()
   }
 
-  function goToWorkspace(id) {
-    Hyprland.dispatch('hl.dsp.focus({ workspace = "' + id + '" })')
+  function goToWorkspace(id, monitorName) {
+    const there = 'hl.dsp.focus({ workspace = "' + id + '" })'
+    if (monitorName && !root.workspaceExists(id)
+        && !(Hyprland.focusedMonitor && Hyprland.focusedMonitor.name === monitorName)) {
+      Hyprland.dispatch('hl.dsp.focus({ monitor = "' + monitorName + '" })')
+      root.thenDispatch(there)
+    } else {
+      Hyprland.dispatch(there)
+    }
+    root.dismiss()
+  }
+
+  function goToMonitor(monitorName) {
+    if (!monitorName) return
+    Hyprland.dispatch('hl.dsp.focus({ monitor = "' + monitorName + '" })')
     root.dismiss()
   }
 
@@ -313,15 +367,33 @@ Scope {
 
   function drop(address) {
     const space = root.dragTarget
+    const display = root.dragMonitor
     const onto = root.dropOnKey
     root.dragTarget = -1
+    root.dragMonitor = ""
     root.dropOnKey = ""
     if (!address) return
 
-    const here = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1
-    if (space > 0 && space !== here) {
-      Hyprland.dispatch('hl.dsp.window.move({ window = "address:0x' + address
-                        + '", workspace = "' + space + '" })')
+    const win = root.shot.find(w => w.key === address) || null
+    const fromMonitor = win ? win.monitor : ""
+    const fromSpace = win ? win.workspace : -1
+    const target = 'window = "address:0x' + address + '"'
+    const toMonitor = 'hl.dsp.window.move({ ' + target + ', monitor = "' + display + '" })'
+    const toSpace = 'hl.dsp.window.move({ ' + target + ', workspace = "' + space + '" })'
+    const crossing = display !== "" && display !== fromMonitor
+
+    if (space > 0 && space !== fromSpace) {
+      if (crossing && !root.workspaceExists(space)) {
+        // Over to that display first, so the new workspace is made there.
+        Hyprland.dispatch(toMonitor)
+        if (space !== root.activeOn(display)) root.thenDispatch(toSpace)
+      } else {
+        Hyprland.dispatch(toSpace)
+      }
+    } else if (space <= 0 && crossing) {
+      // Dropped on the display rather than one of its desktops: onto whichever
+      // desktop it is showing.
+      Hyprland.dispatch(toMonitor)
     } else if (onto && onto !== address) {
       // Dropped on another window: they trade places in the tiling layout.
       Hyprland.dispatch('hl.dsp.window.swap({ window = "address:0x' + address

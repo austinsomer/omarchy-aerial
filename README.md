@@ -60,13 +60,21 @@ Drop a window on an empty one and it is created for you.
 | Click a window | Go to it |
 | Hover a workspace | Peek at what is on it, without going there |
 | Click a workspace | Go to it |
-| Drag a window onto a workspace | Send it there, and stay open |
+| Drag a window onto a workspace | Send it there, on whichever display it is, and stay open |
+| Drag a window onto a display (not one of its workspaces) | Send it to the workspace that display is showing |
+| Click a display's name | Focus that display |
 | Drag a window onto another window | Trade their places in the layout |
 | Middle-click, or the ✕ | Close that window |
 | `Esc` | Clear what you typed, then close |
 
 Every monitor gets its own overview, spreading its own workspace. The strip
-belongs to the screen you swiped on.
+belongs to the screen you swiped on, and it is a map of every display: a group
+per monitor, placed where that monitor is (left, right, above or below), with
+its own workspaces drawn at its own shape, so a portrait screen's desktops are
+tall. Each group carries a small map of the whole arrangement at true
+proportions with its own display filled in. Workspaces follow Omarchy's
+per-monitor blocks of ten and are labelled the way the bar labels them.
+Hovering a workspace on another display previews it on that display.
 
 ## Installing
 

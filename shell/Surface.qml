@@ -6,13 +6,15 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "../app/Layout.js" as Layout
+import "../app/Displays.js" as Displays
 
 // One screen's worth of overview.
 //
 // Every monitor gets one of these, each spreading its own workspace's windows,
 // because a second screen that merely dims while you are looking for a window
-// on it is worse than no overview at all. The workspace strip belongs to the
-// screen you were pointing at; the others are just their own windows.
+// on it is worse than no overview at all. The strip belongs to the screen you
+// were pointing at: a map of every display, each with its own workspaces, so
+// a window can be carried to any of them from here.
 PanelWindow {
   id: surface
 
@@ -45,7 +47,7 @@ PanelWindow {
   // Which workspace this screen is showing. Peeking at a tile swaps it without
   // going there.
   readonly property int shownWorkspace: {
-    if (surface.leading && overlay.peek > 0) return overlay.peek
+    if (overlay.peek > 0 && overlay.peekMonitor === surface.monitorName) return overlay.peek
     return surface.monitor && surface.monitor.activeWorkspace ? surface.monitor.activeWorkspace.id : -1
   }
 
@@ -92,35 +94,34 @@ PanelWindow {
   // desktop it is on. What the slots are laid out from.
   readonly property var matching: surface.monitorWindows.filter(w => overlay.matches(w))
 
-  // Room for the workspace strip along the top, the way Mission Control does.
-  readonly property real stripHeight: surface.leading ? Math.max(96, surface.height * 0.15) : 24
+  // The strip along the top, the way Mission Control has one: here, a group
+  // per display, placed where that display is, each holding its workspaces at
+  // the display's own shape.
+  readonly property var stripLayout: surface.leading && surface.width > 0
+                                     ? Displays.arrange(overlay.displays, surface.width,
+                                                        Math.max(120, surface.height * 0.24))
+                                     : ({ height: 0, groups: [] })
+  readonly property var stripTiles: {
+    const out = []
+    for (const group of surface.stripLayout.groups) {
+      for (const tile of group.tiles) out.push(tile)
+    }
+    return out
+  }
+  readonly property real stripHeight: surface.leading ? Math.max(96, surface.stripLayout.height) : 24
   readonly property real padding: 32
 
-  // The strip is laid out from these and hit-tested from these, so a dragged
-  // window lands on the tile it looks like it is over.
-  readonly property real tileWidth: Math.max(96, surface.height * 0.15) * 0.92
-  readonly property real tileHeight: surface.tileWidth * (surface.height / Math.max(1, surface.width))
-  readonly property real tileGap: 16
-  readonly property real tileTop: (surface.stripHeight - surface.tileHeight) / 2
-  readonly property real tileLeft: {
-    const count = overlay.workspaces.length
-    const total = count * surface.tileWidth + Math.max(0, count - 1) * surface.tileGap
-    return (surface.width - total) / 2
+  /** Which workspace tile is under this point, or null. */
+  function tileAtPoint(px, py) {
+    if (!surface.leading) return null
+    return Displays.tileAt(surface.stripLayout, px, py, 6)
   }
 
-  function tileX(index) { return surface.tileLeft + index * (surface.tileWidth + surface.tileGap) }
-
-  /** Which workspace is under this point, or -1. Generous by a few pixels: a
-   *  drop that looks like it is on a tile should count as one. */
-  function workspaceAtPoint(px, py) {
-    if (!surface.leading) return -1
-    const slack = 10
-    if (py < surface.tileTop - slack || py > surface.tileTop + surface.tileHeight + slack) return -1
-    for (let i = 0; i < overlay.workspaces.length; i++) {
-      const left = surface.tileX(i)
-      if (px >= left - slack && px <= left + surface.tileWidth + slack) return overlay.workspaces[i].id
-    }
-    return -1
+  /** Which display's group is under this point, or "". */
+  function monitorAtPoint(px, py) {
+    if (!surface.leading) return ""
+    const group = Displays.groupAt(surface.stripLayout, px, py)
+    return group ? group.name : ""
   }
 
   /** Which window's card is under this point, ignoring the one being dragged. */
@@ -258,22 +259,106 @@ PanelWindow {
       opacity: overlay.veil
       visible: surface.leading
 
+      // One group per display, where the display is.
       Repeater {
-        model: surface.leading ? overlay.workspaces : []
+        model: surface.leading ? surface.stripLayout.groups : []
+
+        delegate: Item {
+          id: group
+          required property var modelData
+          // Something is being carried over this display, but not over one of
+          // its desktops: it will land on whichever one the display is showing.
+          readonly property bool targeted: overlay.dragMonitor === group.modelData.name
+                                           && overlay.dragTarget <= 0
+
+          x: group.modelData.x
+          y: group.modelData.y
+          width: group.modelData.w
+          height: group.modelData.h
+
+          Rectangle {
+            anchors.fill: parent
+            radius: 12
+            color: group.targeted ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.045)
+            border.width: group.targeted ? 2 : 1
+            border.color: group.targeted ? "#F2EFE7"
+                        : group.modelData.focused ? Qt.rgba(1, 1, 1, 0.3)
+                        : Qt.rgba(1, 1, 1, 0.1)
+            Behavior on color { ColorAnimation { duration: 120 } }
+          }
+
+          // The whole arrangement, small and at true proportions, with this
+          // display filled in: which screen these desktops are on, at a glance.
+          Row {
+            x: 10
+            y: 7
+            height: 18
+            spacing: 8
+
+            Item {
+              anchors.verticalCenter: parent.verticalCenter
+              width: group.modelData.mapW
+              height: group.modelData.mapH
+
+              Repeater {
+                model: group.modelData.map
+
+                delegate: Rectangle {
+                  required property var modelData
+                  x: modelData.x
+                  y: modelData.y
+                  width: modelData.w - 1
+                  height: modelData.h - 1
+                  radius: 2
+                  color: modelData.self ? (group.modelData.focused ? Commons.Color.accent : Qt.rgba(1, 1, 1, 0.7))
+                                        : "transparent"
+                  border.width: 1
+                  border.color: modelData.self ? "transparent" : Qt.rgba(1, 1, 1, 0.32)
+                }
+              }
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              text: group.modelData.name + (group.modelData.rotated ? "  \u21bb" : "")
+              color: group.modelData.focused ? "#F2EFE7" : "#8D8880"
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+              font.weight: group.modelData.focused ? Font.DemiBold : Font.Normal
+            }
+          }
+
+          HoverHandler {
+            enabled: overlay.active
+          }
+
+          TapHandler {
+            enabled: overlay.active
+            onTapped: overlay.goToMonitor(group.modelData.name)
+          }
+        }
+      }
+
+      Repeater {
+        model: surface.leading ? surface.stripTiles : []
 
         delegate: Item {
           id: space
           required property var modelData
-          required property int index
-          readonly property bool focused: space.modelData.focused
+          // The desktop each display is showing; the accent only on the one
+          // that has focus, so "where am I" has a single answer.
+          readonly property bool shown: space.modelData.active
+          readonly property bool focused: space.shown && Hyprland.focusedMonitor
+                                          && Hyprland.focusedMonitor.name === space.modelData.monitor
           readonly property bool targeted: overlay.dragTarget === space.modelData.id
           readonly property bool peeked: overlay.peek === space.modelData.id
           readonly property var plan: overlay.plans[space.modelData.id] || []
 
-          x: surface.tileX(space.index)
-          y: surface.tileTop
-          width: surface.tileWidth
-          height: surface.tileHeight
+          x: space.modelData.x
+          y: space.modelData.y
+          width: space.modelData.w
+          height: space.modelData.h
 
           scale: space.targeted ? 1.12 : (space.peeked ? 1.06 : 1)
           Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
@@ -295,7 +380,7 @@ PanelWindow {
               smooth: true
               asynchronous: true
               cache: true
-              opacity: space.focused || space.peeked ? 0.85 : 0.5
+              opacity: space.shown || space.peeked ? 0.85 : 0.5
             }
 
             Rectangle {
@@ -327,7 +412,7 @@ PanelWindow {
                   implicitSize: Math.round(Math.min(18, Math.min(mini.width, mini.height) * 0.62))
                   source: overlay.iconFor(mini.modelData.appId)
                   visible: source !== "" && mini.width > 16 && mini.height > 14
-                  opacity: space.focused || space.peeked ? 0.95 : 0.7
+                  opacity: space.shown || space.peeked ? 0.95 : 0.7
                 }
               }
             }
@@ -335,8 +420,6 @@ PanelWindow {
             // An untouched workspace says so, instead of looking broken — and
             // the one past the end offers itself.
             Text {
-              // Window titles are somebody else's string: a browser tab can put
-              // anything in one. Rendered literally, never interpreted as markup.
               textFormat: Text.PlainText
               anchors.centerIn: parent
               visible: space.plan.length === 0
@@ -352,22 +435,21 @@ PanelWindow {
             anchors.fill: parent
             radius: tile.radius
             color: "transparent"
-            border.width: space.targeted || space.focused || space.peeked ? 2 : 1
+            border.width: space.targeted || space.shown || space.peeked ? 2 : 1
             border.color: space.targeted ? "#F2EFE7"
                         : space.focused ? Commons.Color.accent
+                        : space.shown ? Qt.rgba(1, 1, 1, 0.55)
                         : space.peeked ? Qt.rgba(1, 1, 1, 0.5)
                         : Qt.rgba(1, 1, 1, 0.14)
           }
 
           Text {
-            // Window titles are somebody else's string: a browser tab can put
-            // anything in one. Rendered literally, never interpreted as markup.
             textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.bottom
-            anchors.topMargin: 6
+            anchors.topMargin: 5
             text: space.modelData.name
-            color: space.focused ? "#F2EFE7" : "#8D8880"
+            color: space.shown ? "#F2EFE7" : "#8D8880"
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
             font.weight: space.focused ? Font.DemiBold : Font.Normal
@@ -376,12 +458,12 @@ PanelWindow {
           HoverHandler {
             enabled: overlay.active && !overlay.everything
             cursorShape: Qt.PointingHandCursor
-            onHoveredChanged: overlay.hoverWorkspace(space.modelData.id, hovered)
+            onHoveredChanged: overlay.hoverWorkspace(space.modelData.id, space.modelData.monitor, hovered)
           }
 
           TapHandler {
             enabled: overlay.active
-            onTapped: overlay.goToWorkspace(space.modelData.id)
+            onTapped: overlay.goToWorkspace(space.modelData.id, space.modelData.monitor)
           }
         }
       }
@@ -445,7 +527,7 @@ PanelWindow {
         // Held, it shrinks the way a thing you have picked up does — and
         // shrinks further over somewhere it would land, so it stops covering
         // what it is about to drop into.
-        scale: card.dragging ? (overlay.dragTarget > 0 || overlay.dropOnKey !== "" ? 0.4 : 0.82)
+        scale: card.dragging ? (overlay.dragTarget > 0 || overlay.dragMonitor !== "" || overlay.dropOnKey !== "" ? 0.4 : 0.82)
              : (card.picked ? 1.035 : 1)
         opacity: card.shown ? (card.dragging ? 0.94 : 1) : 0
         visible: card.opacity > 0.01
@@ -539,7 +621,9 @@ PanelWindow {
           onCentroidChanged: {
             if (!dragger.active) return
             const at = dragger.centroid.scenePosition
-            overlay.aimDrag(surface.workspaceAtPoint(at.x, at.y), surface.cardAtPoint(at.x, at.y))
+            const tile = surface.tileAtPoint(at.x, at.y)
+            const display = tile ? tile.monitor : surface.monitorAtPoint(at.x, at.y)
+            overlay.aimDrag(tile ? tile.id : -1, display, surface.cardAtPoint(at.x, at.y))
           }
         }
 
