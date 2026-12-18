@@ -304,6 +304,19 @@ function groupAt(layout, px, py) {
   return null;
 }
 
+/**
+ * Which display a point in the whole desktop's logical coordinates is on, or
+ * "". A window dragged off the edge of one screen's overview is still reported
+ * to that screen (the button holds the pointer there), at a position past its
+ * edge; adding that screen's origin gives this point.
+ */
+function monitorAt(list, gx, gy) {
+  for (const d of list || []) {
+    if (gx >= d.x && gx < d.x + d.w && gy >= d.y && gy < d.y + d.h) return d.name;
+  }
+  return "";
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { rotated, logicalSize, blockOf, labelOf, displays, columnsOf, arrange, tileAt, groupAt };
+  module.exports = { rotated, logicalSize, blockOf, labelOf, displays, columnsOf, arrange, tileAt, groupAt, monitorAt };
 }

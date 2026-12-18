@@ -198,6 +198,7 @@ Scope {
     root.dragKey = ""
     root.dragTarget = -1
     root.dragMonitor = ""
+    root.dragAcross = false
     root.dropOnKey = ""
     root.filter = ""
     root.peek = -1
@@ -230,6 +231,8 @@ Scope {
   // The display a window is being carried to, when it is over that display's
   // group in the strip: its own workspace tile, or just the display.
   property string dragMonitor: ""
+  // Carried off the edge of its own screen, onto another one.
+  property bool dragAcross: false
   property string dropOnKey: ""
   property string filter: ""
   property int peek: -1
@@ -241,9 +244,10 @@ Scope {
   // about where things are.
   property var leadSurface: null
 
-  function aimDrag(workspaceId, monitorName, cardKey) {
+  function aimDrag(workspaceId, monitorName, cardKey, across) {
     root.dragTarget = workspaceId
     root.dragMonitor = monitorName || ""
+    root.dragAcross = !!across
     // A workspace or a display under the pointer wins: it is the larger,
     // deliberate target.
     root.dropOnKey = workspaceId > 0 || root.dragMonitor !== "" ? "" : cardKey
@@ -371,6 +375,7 @@ Scope {
     const onto = root.dropOnKey
     root.dragTarget = -1
     root.dragMonitor = ""
+    root.dragAcross = false
     root.dropOnKey = ""
     if (!address) return
 

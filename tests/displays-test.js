@@ -1,7 +1,7 @@
 "use strict";
 // The display map: which workspaces each screen offers, and where it all goes.
 const assert = require("assert");
-const { logicalSize, displays, arrange, tileAt, groupAt } = require("../app/Displays.js");
+const { logicalSize, displays, arrange, tileAt, groupAt, monitorAt } = require("../app/Displays.js");
 
 // This laptop with its ultrawide, from `hyprctl monitors` and `hyprctl workspaces`.
 const MONITORS = [
@@ -154,6 +154,19 @@ const tests = {
   "a narrow strip shrinks the tiles rather than overflowing"() {
     const layout = arrange(displays(MONITORS, WORKSPACES, "eDP-1"), 900, 240);
     for (const g of layout.groups) assert.ok(g.x >= 0 && g.x + g.w <= 900 + 0.5);
+  },
+
+  "a point past a screen's edge finds the screen it is over"() {
+    const mons = [
+      { name: "eDP-1", x: 619, y: 1440, width: 2560, height: 1600, scale: 2, transform: 0, activeId: 3 },
+      { name: "DP-2", x: 0, y: 0, width: 3440, height: 1440, scale: 1, transform: 0, activeId: 11 },
+    ];
+    const list = displays(mons, WORKSPACES, "eDP-1");
+    // Dragged 200px above the top of the laptop's overview.
+    assert.strictEqual(monitorAt(list, 619 + 400, 1440 - 200), "DP-2");
+    assert.strictEqual(monitorAt(list, 619 + 400, 1440 + 300), "eDP-1");
+    // Left of the laptop, below the ultrawide: nothing there.
+    assert.strictEqual(monitorAt(list, 100, 1700), "");
   },
 
   "nothing to arrange is not a crash"() {

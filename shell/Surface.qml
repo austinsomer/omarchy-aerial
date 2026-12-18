@@ -648,6 +648,15 @@ PanelWindow {
           onCentroidChanged: {
             if (!dragger.active) return
             const at = dragger.centroid.scenePosition
+            // Off the edge of this screen: the button keeps the pointer
+            // reporting here, past the edge, so find which screen that is.
+            if (at.x < 0 || at.y < 0 || at.x >= surface.width || at.y >= surface.height) {
+              const other = surface.monitor
+                            ? Displays.monitorAt(overlay.displays, surface.monitor.x + at.x, surface.monitor.y + at.y)
+                            : ""
+              overlay.aimDrag(-1, other !== surface.monitorName ? other : "", "", other !== "")
+              return
+            }
             const tile = surface.tileAtPoint(at.x, at.y)
             const display = tile ? tile.monitor : surface.monitorAtPoint(at.x, at.y)
             overlay.aimDrag(tile ? tile.id : -1, display, surface.cardAtPoint(at.x, at.y))
@@ -750,6 +759,39 @@ PanelWindow {
               font.pixelSize: Style.font.caption
             }
           }
+        }
+      }
+    }
+
+    // ------------------------------------------------------ dropping here
+    // A window carried over from another screen cannot be drawn crossing onto
+    // this one (each screen is its own surface), so this screen answers
+    // instead: it lights up and says what letting go will do.
+    Rectangle {
+      anchors.fill: parent
+      anchors.margins: 10
+      radius: 18
+      color: Qt.rgba(1, 1, 1, 0.06)
+      border.width: 3
+      border.color: Commons.Color.accent
+      visible: overlay.active && overlay.dragAcross && overlay.dragMonitor === surface.monitorName
+      z: 10
+
+      Rectangle {
+        anchors.centerIn: parent
+        width: across.implicitWidth + 40
+        height: across.implicitHeight + 22
+        radius: height / 2
+        color: Qt.rgba(0, 0, 0, 0.72)
+
+        Text {
+          id: across
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: "Drop to move here"
+          color: "#F2EFE7"
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
         }
       }
     }
