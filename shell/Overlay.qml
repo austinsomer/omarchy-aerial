@@ -156,8 +156,13 @@ Scope {
       if (!rect) continue
       const mon = top.monitor
       if (!mon || mon.scale <= 0) continue
-      const width = mon.width / mon.scale
-      const height = mon.height / mon.scale
+      // A rotated display's logical size is its mode turned on its side.
+      const size = Displays.logicalSize({
+        width: mon.width, height: mon.height, scale: mon.scale,
+        transform: (mon.lastIpcObject || {}).transform || 0,
+      })
+      const width = size.w
+      const height = size.h
       if (width <= 0 || height <= 0) continue
       if (!out[space.id]) out[space.id] = []
       out[space.id].push({
@@ -251,6 +256,15 @@ Scope {
     // A workspace or a display under the pointer wins: it is the larger,
     // deliberate target.
     root.dropOnKey = workspaceId > 0 || root.dragMonitor !== "" ? "" : cardKey
+  }
+
+  /** A workspace as the bar names it: its slot in its display's block of ten. */
+  function slotLabel(id) {
+    for (const d of root.displays) {
+      const space = d.spaces.find(s => s.id === id)
+      if (space && !space.fresh) return space.name
+    }
+    return String(id)
   }
 
   function activeOn(monitorName) {

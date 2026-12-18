@@ -506,7 +506,7 @@ PanelWindow {
         y: surface.stripHeight + surface.padding
         width: modelData.width
         horizontalAlignment: Text.AlignHCenter
-        text: modelData.key
+        text: overlay.slotLabel(Number(modelData.key))
         color: Qt.rgba(1, 1, 1, 0.45)
         opacity: overlay.veil
         font.family: Style.font.family
@@ -738,7 +738,7 @@ PanelWindow {
                 id: elsewhere
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
-                text: card.modelData.workspace
+                text: overlay.slotLabel(card.modelData.workspace)
                 color: "#F7F4EC"
                 font.family: Style.font.family
                 font.pixelSize: Math.round(Style.font.caption * 0.9)
