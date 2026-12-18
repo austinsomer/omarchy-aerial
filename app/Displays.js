@@ -152,6 +152,7 @@ const DEFAULTS = {
   minTile: 28,
   minGroup: 150,  // wide enough for the header
   margin: 16,     // around the whole strip
+  side: 88,       // compact: the name and map beside the tiles, not above them
 };
 
 /**
@@ -159,19 +160,33 @@ const DEFAULTS = {
  * `maxHeight` tall. Tiles keep their display's shape; one tile height is found
  * for the whole strip so every display's desktops read at the same scale.
  *
- * @returns {height, groups: [{name, x, y, w, h, focused, map: [{x, y, w, h, self}],
+ * Displays stacked above one another make the strip compact: two rows of the
+ * ordinary group, header above and labels below, eat a quarter of a laptop's
+ * height and leave the tiles too small to read. Compact groups put the name
+ * and map beside the tiles and the workspace number inside each tile.
+ *
+ * @returns {height, compact, groups: [{name, x, y, w, h, focused, map: [{x, y, w, h, self}],
  *           tiles: [{id, name, active, real, fresh, x, y, w, h}]}]}
  */
 function arrange(list, width, maxHeight, options) {
   const o = Object.assign({}, DEFAULTS, options || {});
-  if (!list || list.length === 0 || width <= 0) return { height: 0, groups: [] };
+  if (!list || list.length === 0 || width <= 0) return { height: 0, compact: false, groups: [] };
 
   const cols = columnsOf(list);
+  const compact = o.compact !== undefined ? !!o.compact : cols.some(c => c.items.length > 1);
 
   function groupSize(d, th) {
     const tw = th * (d.w / d.h);
     const n = d.spaces.length;
     const inner = n * tw + Math.max(0, n - 1) * o.tileGap;
+    if (compact) {
+      return {
+        w: o.pad * 2 + o.side + inner,
+        h: o.pad * 2 + Math.max(th, 40),
+        tw,
+        inner,
+      };
+    }
     return {
       w: Math.max(o.minGroup, inner + o.pad * 2),
       h: o.pad + o.header + th + o.label + o.pad,
@@ -221,8 +236,8 @@ function arrange(list, width, maxHeight, options) {
   const top = Math.min(...list.map(d => d.y));
   const spanW = Math.max(...list.map(d => d.x + d.w)) - left;
   const spanH = Math.max(...list.map(d => d.y + d.h)) - top;
-  const mapH = o.header - 10;
-  const mapScale = Math.min(mapH / spanH, (mapH * 3) / spanW);
+  const mapH = compact ? 22 : o.header - 10;
+  const mapScale = Math.min(mapH / spanH, (compact ? o.side - 16 : mapH * 3) / spanW);
 
   const groups = [];
   let x = (width - size.w) / 2;
@@ -230,9 +245,13 @@ function arrange(list, width, maxHeight, options) {
     let y = o.margin;
     for (const d of col.items) {
       const s = groupSize(d, th);
-      const gx = x + (col.w - s.w) / 2;
-      const tilesLeft = gx + (s.w - s.inner) / 2;
-      const tileTop = y + o.pad + o.header;
+      // Where the display sits across its column, so a laptop centred under
+      // the left half of an ultrawide is drawn under the left half of it.
+      const span = Math.max(1, col.right - col.left);
+      const centre = (d.x + d.w / 2 - col.left) / span;
+      const gx = x + Math.min(col.w - s.w, Math.max(0, centre * col.w - s.w / 2));
+      const tilesLeft = compact ? gx + o.pad + o.side : gx + (s.w - s.inner) / 2;
+      const tileTop = compact ? y + (s.h - th) / 2 : y + o.pad + o.header;
       groups.push({
         name: d.name,
         x: gx,
@@ -263,7 +282,7 @@ function arrange(list, width, maxHeight, options) {
     x += col.w + o.groupGap;
   }
 
-  return { height: size.h + o.margin * 2, groups };
+  return { height: size.h + o.margin * 2, compact, groups };
 }
 
 /** The tile under a point, or null. Generous by a few pixels: a drop that looks like it is on a tile should count. */

@@ -110,6 +110,28 @@ const tests = {
     assert.ok(layout.height <= 400);
   },
 
+  "stacked displays go compact, with readable tiles, offset as they really sit"() {
+    // This laptop under the ultrawide, centred under its left half.
+    const mons = [
+      { name: "eDP-1", x: 619, y: 1440, width: 2560, height: 1600, scale: 2, transform: 0, activeId: 3 },
+      { name: "DP-2", x: 0, y: 0, width: 3440, height: 1440, scale: 1, transform: 0, activeId: 11 },
+    ];
+    const layout = arrange(displays(mons, WORKSPACES, "eDP-1"), 1280, 192);
+    assert.ok(layout.compact);
+    assert.ok(layout.height <= 192);
+    assert.ok(layout.groups[0].tiles[0].h >= 45, `tiles only ${layout.groups[0].tiles[0].h | 0}px tall`);
+    const top = layout.groups.find(g => g.name === "DP-2");
+    const bottom = layout.groups.find(g => g.name === "eDP-1");
+    assert.ok(top.y + top.h <= bottom.y);
+    const topCentre = top.x + top.w / 2, bottomCentre = bottom.x + bottom.w / 2;
+    assert.ok(bottomCentre < topCentre - 5, "laptop should sit left of the ultrawide's centre");
+    noOverlap(layout.groups.flatMap(g => g.tiles), "tile");
+  },
+
+  "side by side stays the roomy layout"() {
+    assert.ok(!arrange(displays(MONITORS, WORKSPACES, "eDP-1"), 1600, 240).compact);
+  },
+
   "the map marks its own display at true proportions"() {
     const layout = arrange(displays(MONITORS, WORKSPACES, "eDP-1"), 1600, 240);
     const map = layout.groups[1].map;
@@ -135,7 +157,7 @@ const tests = {
   },
 
   "nothing to arrange is not a crash"() {
-    assert.deepStrictEqual(arrange([], 1600, 240), { height: 0, groups: [] });
+    assert.deepStrictEqual(arrange([], 1600, 240), { height: 0, compact: false, groups: [] });
     assert.deepStrictEqual(displays([], [], ""), []);
   },
 };

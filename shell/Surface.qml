@@ -100,7 +100,7 @@ PanelWindow {
   readonly property var stripLayout: surface.leading && surface.width > 0
                                      ? Displays.arrange(overlay.displays, surface.width,
                                                         Math.max(120, surface.height * 0.24))
-                                     : ({ height: 0, groups: [] })
+                                     : ({ height: 0, compact: false, groups: [] })
   readonly property var stripTiles: {
     const out = []
     for (const group of surface.stripLayout.groups) {
@@ -289,14 +289,18 @@ PanelWindow {
 
           // The whole arrangement, small and at true proportions, with this
           // display filled in: which screen these desktops are on, at a glance.
-          Row {
+          // Above the tiles normally; beside them, map over name, when the
+          // displays are stacked and every pixel of height counts.
+          Grid {
+            readonly property bool compact: surface.stripLayout.compact
             x: 10
-            y: 7
-            height: 18
-            spacing: 8
+            y: compact ? (group.height - height) / 2 : 7
+            columns: compact ? 1 : 2
+            spacing: compact ? 5 : 8
+            horizontalItemAlignment: Grid.AlignLeft
+            verticalItemAlignment: Grid.AlignVCenter
 
             Item {
-              anchors.verticalCenter: parent.verticalCenter
               width: group.modelData.mapW
               height: group.modelData.mapH
 
@@ -320,7 +324,6 @@ PanelWindow {
 
             Text {
               textFormat: Text.PlainText
-              anchors.verticalCenter: parent.verticalCenter
               text: group.modelData.name + (group.modelData.rotated ? "  \u21bb" : "")
               color: group.modelData.focused ? "#F2EFE7" : "#8D8880"
               font.family: Style.font.family
@@ -443,7 +446,31 @@ PanelWindow {
                         : Qt.rgba(1, 1, 1, 0.14)
           }
 
+          // The workspace number: under the tile, or in its corner when the
+          // strip is compact and there is no room under it.
+          Rectangle {
+            visible: surface.stripLayout.compact && !space.modelData.fresh
+            x: 5
+            y: 5
+            width: badge.implicitWidth + 10
+            height: badge.implicitHeight + 2
+            radius: height / 2
+            color: Qt.rgba(0, 0, 0, 0.6)
+
+            Text {
+              id: badge
+              textFormat: Text.PlainText
+              anchors.centerIn: parent
+              text: space.modelData.name
+              color: space.shown ? "#F2EFE7" : "#B5AFA5"
+              font.family: Style.font.family
+              font.pixelSize: Math.round(Style.font.caption * 0.9)
+              font.weight: space.focused ? Font.DemiBold : Font.Normal
+            }
+          }
+
           Text {
+            visible: !surface.stripLayout.compact
             textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.bottom
